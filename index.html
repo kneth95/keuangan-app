@@ -575,67 +575,131 @@
   // ---------- Budget ----------
   function renderBud(){
     var K = klasInfo(), R = rowsBulan(), all = S.bulan[S.ym].rows;
+    if (!S.budMode) { try { S.budMode = localStorage.getItem('kk_budmode') || 'kat'; } catch (e) { S.budMode = 'kat'; } }
     var p = S.ym.split('-'), hari = new Date(+p[0], +p[1], 0).getDate();
     var hIni = S.hariIni || '', pace = ymOf(hIni) === S.ym ? +hIni.slice(8,10) / hari : (S.ym < ymOf(hIni) ? 1 : 0);
     var keluar = R.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K); });
-    var spent = sumBy(keluar, function(r){ return (r.k || '') + '|' + (r.c || '') + '|' + (r.p || ''); });
-    // rata-rata 3 bulan sebelumnya
     var prev = [prevYm(S.ym,1), prevYm(S.ym,2), prevYm(S.ym,3)];
-    var avg = sumBy(all.filter(function(r){ return r.a === 'Pengeluaran' && prev.indexOf(ymOf(r.d)) > -1; }), function(r){ return (r.k || '') + '|' + (r.c || '') + '|' + (r.p || ''); });
+    var lalu = all.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K) && prev.indexOf(ymOf(r.d)) > -1; });
+    var posKey = function(r){ return (r.k || '') + '|' + (r.c || '') + '|' + (r.p || ''); };
+    var spent = sumBy(keluar, posKey), avg = sumBy(lalu, posKey);
     Object.keys(avg).forEach(function(k){ avg[k] = avg[k] / 3; });
-    S.avg = avg;
-    var items = S.data.pos.filter(function(x){ return x.arus === 'Pengeluaran' && (!K[x.klas] || K[x.klas].dihitung === 'Ya'); }).map(function(x){
-      var key = x.klas + '|' + x.kat + '|' + x.pos;
-      return { x: x, key: key, b: x.budget, s: spent[key] || 0 };
-    });
-    var withB = items.filter(function(i){ return i.b; });
-    var tb = withB.reduce(function(s,i){ return s + i.b; }, 0), ts = withB.reduce(function(s,i){ return s + i.s; }, 0);
-    var noB = items.filter(function(i){ return !i.b && i.s > 0; });
-    var noBs = noB.reduce(function(s,i){ return s + i.s; }, 0);
-    var unk = keluar.filter(function(r){ return !r.p; }).reduce(function(s,r){ return s + r.v; }, 0);
+    var spentK = sumBy(keluar.filter(function(r){ return r.c; }), function(r){ return r.c; });
+    var avgK = sumBy(lalu.filter(function(r){ return r.c; }), function(r){ return r.c; });
+    Object.keys(avgK).forEach(function(k){ avgK[k] = avgK[k] / 3; });
+    S.avg = avg; S.avgK = avgK;
+    var posAll = S.data.pos.filter(function(x){ return x.arus === 'Pengeluaran' && (!K[x.klas] || K[x.klas].dihitung === 'Ya'); });
+    var items = posAll.map(function(x){ var key = x.klas + '|' + x.kat + '|' + x.pos; return { x: x, key: key, b: x.budget, s: spent[key] || 0 }; });
+    var BK = S.data.budgetKat || (S.data.budgetKat = {});
+    var kats = uniq(posAll.map(function(x){ return x.kat; }));
+    var unk = keluar.filter(function(r){ return S.budMode === 'kat' ? !r.c : !r.p; }).reduce(function(s,r){ return s + r.v; }, 0);
+
     var h = monthBar();
+    h += '<div class="seg" id="bmode" style="margin:0 0 10px"><button data-m="kat" class="' + (S.budMode === 'kat' ? 'on' : '') + '">Per kategori</button><button data-m="pos" class="' + (S.budMode === 'pos' ? 'on' : '') + '">Per pos</button><button data-m="info" style="color:var(--muted)">?</button></div>';
+    var units = S.budMode === 'kat'
+      ? kats.map(function(k){ return { id: k, name: k, b: BK[k] || null, s: spentK[k] || 0 }; })
+      : items.map(function(i){ return { id: i.key, name: i.x.pos, sub: i.x.kat, b: i.b, s: i.s, it: i }; });
+    var withB = units.filter(function(u){ return u.b; });
+    var tb = withB.reduce(function(s,u){ return s + u.b; }, 0), ts = withB.reduce(function(s,u){ return s + u.s; }, 0);
+
     if (!withB.length) {
-      h += '<div class="card"><div class="sec">Belum ada budget</div><div class="sub" style="margin-bottom:12px">Tentukan batas pengeluaran per pos untuk tiap bulan. Ketuk pos di bawah untuk mengisi, atau mulai dari rata-rata 3 bulan terakhir lalu sesuaikan.</div>' +
-        '<button class="btn go" style="width:100%" id="autoB">Isi dari rata-rata 3 bulan</button></div>';
+      var src = S.budMode === 'kat' ? avgK : avg;
+      h += '<div class="card"><div class="sec">Belum ada budget ' + (S.budMode === 'kat' ? 'per kategori' : 'per pos') + '</div><div class="sub" style="margin-bottom:12px">' +
+        (S.budMode === 'kat' ? 'Mulai dari gambaran besar: batas bulanan untuk tiap kategori (Food, Household, Transportation, …). Rincian per pos bisa diatur belakangan.'
+                             : 'Batas bulanan untuk tiap pos. Cocok untuk pos yang ingin diawasi ketat, misalnya Makan Harian atau Shopping.') +
+        '</div><button class="btn go" style="width:100%" id="autoB">Isi dari rata-rata 3 bulan</button></div>';
     } else {
       var st = status(ts, tb, pace);
       h += '<div class="card hero"><div class="sub">Sisa budget ' + esc(labelBulan(S.ym)) + '</div><div class="big ' + (tb - ts < 0 ? 'neg' : '') + '">' + rp(tb - ts) + '</div>' +
-        meter(ts, tb, pace, st) + '<div class="mfoot"><span>Terpakai ' + rpS(ts) + ' dari ' + rpS(tb) + '</span><span class="stat ' + st.c + '"><i>' + st.i + '</i>' + st.t + '</span></div>' +
+        meter(ts, tb, pace, st) + '<div class="mfoot"><span>Terpakai ' + rpS(ts) + ' dari ' + rpS(tb) + '</span>' + statTag(st) + '</div>' +
         (pace > 0 && pace < 1 ? '<div class="hint">Hari ke-' + Math.round(pace*hari) + ' dari ' + hari + ': idealnya terpakai ≤ ' + Math.round(pace*100) + '%. Garis tipis di bar = posisi ideal hari ini.</div>' : '') + '</div>';
     }
-    if (unk > 0) h += '<div class="note">' + rpS(unk) + ' pengeluaran belum punya pos, jadi belum masuk hitungan budget. <button class="icon-btn" id="goTrx2">Isi</button></div>';
-    // per klasifikasi
-    var order = S.data.klas.filter(function(k){ return k.arus === 'Pengeluaran' && k.dihitung === 'Ya'; }).map(function(k){ return k.klas; });
-    order.forEach(function(kl){
-      var its = items.filter(function(i){ return i.x.klas === kl && (i.b || i.s > 0); });
-      if (!its.length) return;
-      var gb = its.reduce(function(s,i){ return s + (i.b || 0); }, 0), gs = its.reduce(function(s,i){ return s + i.s; }, 0);
-      h += '<div class="card"><div class="sec">' + esc(kl) + ' <small>' + rpS(gs) + (gb ? ' / ' + rpS(gb) : '') + '</small></div>';
-      its.sort(function(a,b){ return (b.b ? 1 : 0) - (a.b ? 1 : 0) || b.s - a.s; }).forEach(function(i){
-        var s = i.b ? status(i.s, i.b, pace) : null;
-        h += '<div class="brow" data-b="' + esc(i.key) + '"><div class="bl"><span>' + esc(i.x.pos) + ' <small>' + esc(i.x.kat) + '</small></span>' +
-          '<b>' + rpS(i.s) + (i.b ? ' <small>/ ' + rpS(i.b) + '</small>' : '') + '</b></div>' +
-          (i.b ? meter(i.s, i.b, pace, s) + '<div class="mfoot"><span>' + (i.b - i.s >= 0 ? 'Sisa ' + rpS(i.b - i.s) : 'Lewat ' + rpS(i.s - i.b)) + '</span><span class="stat ' + s.c + '"><i>' + s.i + '</i>' + s.t + '</span></div>'
-               : '<div class="mfoot"><span class="muted-t">Belum ada budget · ketuk untuk mengisi</span></div>') + '</div>';
+    if (unk > 0) h += '<div class="note">' + rpS(unk) + ' pengeluaran belum punya ' + (S.budMode === 'kat' ? 'kategori' : 'pos') + ', jadi belum masuk hitungan budget. <button class="icon-btn" id="goTrx2">Isi</button></div>';
+
+    function rowHtml(u){
+      var s = u.b ? status(u.s, u.b, pace) : null;
+      return '<div class="brow" data-b="' + esc(u.id) + '"><div class="bl"><span>' + esc(u.name) + (u.sub ? ' <small>' + esc(u.sub) + '</small>' : '') + '</span>' +
+        '<b>' + rpS(u.s) + (u.b ? ' <small>/ ' + rpS(u.b) + '</small>' : '') + '</b></div>' +
+        (u.b ? meter(u.s, u.b, pace, s) + '<div class="mfoot"><span>' + (u.b - u.s >= 0 ? 'Sisa ' + rpS(u.b - u.s) : 'Lewat ' + rpS(u.s - u.b)) + '</span>' + statTag(s) + '</div>'
+             : '<div class="mfoot"><span class="muted-t">Belum ada budget · ketuk untuk mengisi</span></div>') + '</div>';
+    }
+    function urut(a, b){ return (b.b ? 1 : 0) - (a.b ? 1 : 0) || b.s - a.s; }
+    if (S.budMode === 'kat') {
+      var vis = units.filter(function(u){ return u.b || u.s > 0; }).sort(urut);
+      if (vis.length) h += '<div class="card"><div class="sec">Kategori</div>' + vis.map(rowHtml).join('') + '</div>';
+      var sisa = units.filter(function(u){ return !u.b && !u.s; });
+      if (sisa.length) h += '<div class="card"><div class="sec">Atur budget kategori lain</div><select id="addB">' + opts(sisa.map(function(u){ return u.name; }), '', '— pilih kategori —') + '</select></div>';
+    } else {
+      var order = S.data.klas.filter(function(k){ return k.arus === 'Pengeluaran' && k.dihitung === 'Ya'; }).map(function(k){ return k.klas; });
+      order.forEach(function(kl){
+        var us = units.filter(function(u){ return u.it.x.klas === kl && (u.b || u.s > 0); });
+        if (!us.length) return;
+        var gb = us.reduce(function(s,u){ return s + (u.b || 0); }, 0), gs = us.reduce(function(s,u){ return s + u.s; }, 0);
+        h += '<div class="card"><div class="sec">' + esc(kl) + ' <small>' + rpS(gs) + (gb ? ' / ' + rpS(gb) : '') + '</small></div>' + us.sort(urut).map(rowHtml).join('') + '</div>';
       });
-      h += '</div>';
-    });
-    h += '<div class="card"><div class="sec">Atur budget pos lain</div><select id="addB">' + opts(items.filter(function(i){ return !i.b && !i.s; }).map(function(i){ return i.x.kat + ' › ' + i.x.pos; }), '', '— pilih pos —') + '</select></div>';
+      var sisaP = units.filter(function(u){ return !u.b && !u.s; });
+      h += '<div class="card"><div class="sec">Atur budget pos lain</div><select id="addB">' + opts(sisaP.map(function(u){ return u.sub + ' › ' + u.name; }), '', '— pilih pos —') + '</select></div>';
+    }
     $('main').innerHTML = h; wireMonth();
+    Array.prototype.forEach.call($('bmode').children, function(b){ b.onclick = function(){
+      var m = b.getAttribute('data-m');
+      if (m === 'info') return infoBudget();
+      S.budMode = m; try { localStorage.setItem('kk_budmode', m); } catch (e) {} renderBud(); }; });
     if ($('goTrx2')) $('goTrx2').onclick = function(){ S.tab = 'Belum diklasifikasi'; show('trx'); };
-    Array.prototype.forEach.call(document.querySelectorAll('.brow'), function(el){ el.onclick = function(){ editBudget(el.getAttribute('data-b'), items, R); }; });
-    $('addB').onchange = function(){ var v = this.value, it = items.filter(function(i){ return i.x.kat + ' › ' + i.x.pos === v; })[0]; if (it) editBudget(it.key, items, R); };
+    Array.prototype.forEach.call(document.querySelectorAll('.brow'), function(el){ el.onclick = function(){
+      var id = el.getAttribute('data-b');
+      if (S.budMode === 'kat') editBudgetKat(id, items, keluar, BK); else editBudget(id, items, R); }; });
+    if ($('addB')) $('addB').onchange = function(){
+      var v = this.value; if (!v) return;
+      if (S.budMode === 'kat') return editBudgetKat(v, items, keluar, BK);
+      var it = items.filter(function(i){ return i.x.kat + ' › ' + i.x.pos === v; })[0]; if (it) editBudget(it.key, items, R); };
     if ($('autoB')) $('autoB').onclick = function(){
-      var list = items.filter(function(i){ return (avg[i.key] || 0) > 0; }).map(function(i){ return { klas: i.x.klas, kat: i.x.kat, pos: i.x.pos, budget: bulatkan(avg[i.key]) }; });
+      var list = S.budMode === 'kat'
+        ? kats.filter(function(k){ return (avgK[k] || 0) > 0; }).map(function(k){ return { level: 'kat', kat: k, budget: bulatkan(avgK[k]) }; })
+        : items.filter(function(i){ return (avg[i.key] || 0) > 0; }).map(function(i){ return { klas: i.x.klas, kat: i.x.kat, pos: i.x.pos, budget: bulatkan(avg[i.key]) }; });
       if (!list.length) return toast('Belum ada data 3 bulan sebelumnya');
-      if (!confirm('Isi budget ' + list.length + ' pos dari rata-rata 3 bulan terakhir (dibulatkan)? Nanti bisa diubah satu per satu.')) return;
+      if (!confirm('Isi budget ' + list.length + (S.budMode === 'kat' ? ' kategori' : ' pos') + ' dari rata-rata 3 bulan terakhir (dibulatkan)? Nanti bisa diubah satu per satu.')) return;
       this.disabled = true;
-      call('apiSetBudget', list).then(function(){ list.forEach(function(l){ setLocalBudget(l); }); toast('Budget terisi'); renderBud(); })
+      call('apiSetBudget', list).then(function(){ list.forEach(setLocalBudget); toast('Budget terisi'); renderBud(); })
         .catch(function(e){ toast('Gagal: ' + e); renderBud(); });
     };
   }
+  function statTag(s){ return '<span class="stat ' + s.c + '"><i>' + s.i + '</i>' + s.t + '</span>'; }
+  function infoBudget(){
+    $('sheetBody').innerHTML = '<h2>Per kategori atau per pos?</h2>' +
+      '<div class="sub" style="margin-top:8px;line-height:1.55"><b>Per kategori</b> = gambaran besar. Satu batas untuk seluruh Food, seluruh Transportation, dan seterusnya. Isi ini dulu.<br><br>' +
+      '<b>Per pos</b> = rincian. Pakai hanya untuk pos yang ingin diawasi ketat, misalnya Makan Harian atau Shopping. Tidak harus semua pos diisi.<br><br>' +
+      'Keduanya disimpan terpisah dan tidak saling menimpa. Di layar budget kategori terlihat berapa dari budget kategori yang sudah dibagi ke pos-posnya.</div>' +
+      '<button class="btn" style="width:100%;margin-top:16px" id="iClose">Mengerti</button>';
+    $('modal').classList.add('show'); $('iClose').onclick = function(){ $('modal').classList.remove('show'); };
+  }
+  function editBudgetKat(kat, items, keluar, BK){
+    var b = BK[kat] || '', a = S.avgK[kat] || 0;
+    var its = items.filter(function(i){ return i.x.kat === kat; });
+    var alok = its.reduce(function(s,i){ return s + (i.b || 0); }, 0);
+    var sp = its.filter(function(i){ return i.s > 0 || i.b; }).sort(function(x,y){ return y.s - x.s; });
+    var tot = keluar.filter(function(r){ return r.c === kat; }).reduce(function(s,r){ return s + r.v; }, 0);
+    var h = '<h2>' + esc(kat) + '</h2><div class="sub">Budget kategori, mencakup semua pos ' + esc(kat) + '</div>' +
+      '<label class="f">Budget per bulan (Rp)</label><input type="number" inputmode="numeric" id="bVal" value="' + esc(b) + '" placeholder="kosongkan untuk menghapus">' +
+      (a ? '<div class="chips" style="margin-top:8px"><button class="chip" id="bAvg">Rata-rata 3 bulan: ' + rp(a) + '</button></div>' : '') +
+      (alok ? '<div class="hint">Sudah dibagi ke pos: ' + rp(alok) + (b ? ' · belum dibagi: ' + rp(b - alok) : '') + '</div>' : '') +
+      '<label class="f">Terpakai ' + esc(labelBulan(S.ym)) + ': ' + rp(tot) + '</label>' +
+      (sp.length ? sp.map(function(i){ return '<div class="kv"><span>' + esc(i.x.pos) + '</span><b>' + rp(i.s) + (i.b ? ' <small style="color:var(--muted);font-weight:500">/ ' + rpS(i.b) + '</small>' : '') + '</b></div>'; }).join('') : '<div class="sub">Belum ada transaksi.</div>') +
+      '<div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:18px"><button class="btn" id="bCancel">Batal</button><button class="btn go" id="bOk">Simpan</button></div>';
+    $('sheetBody').innerHTML = h; $('modal').classList.add('show');
+    if ($('bAvg')) $('bAvg').onclick = function(){ $('bVal').value = bulatkan(a); };
+    $('bCancel').onclick = function(){ $('modal').classList.remove('show'); };
+    $('bOk').onclick = function(){
+      var v = $('bVal').value.trim(), l = { level: 'kat', kat: kat, budget: v === '' ? '' : Number(v) };
+      this.disabled = true;
+      call('apiSetBudget', l).then(function(){ setLocalBudget(l); $('modal').classList.remove('show'); toast('Budget disimpan'); renderBud(); })
+        .catch(function(e){ toast('Gagal: ' + e); });
+    };
+  }
   function bulatkan(n){ var step = n >= 1e6 ? 100000 : (n >= 1e5 ? 50000 : 10000); return Math.max(step, Math.ceil(n / step) * step); }
-  function setLocalBudget(l){ S.data.pos.forEach(function(x){ if (x.klas === l.klas && x.kat === l.kat && x.pos === l.pos) x.budget = l.budget === '' ? null : Number(l.budget); }); }
+  function setLocalBudget(l){
+    if (l.level === 'kat') { S.data.budgetKat = S.data.budgetKat || {}; if (l.budget === '') delete S.data.budgetKat[l.kat]; else S.data.budgetKat[l.kat] = Number(l.budget); return; }
+    S.data.pos.forEach(function(x){ if (x.klas === l.klas && x.kat === l.kat && x.pos === l.pos) x.budget = l.budget === '' ? null : Number(l.budget); }); }
   function status(s, b, pace){
     var r = b ? s / b : 0;
     if (r > 1) return { c:'crit', t:'Lewat', i:'✕' };
