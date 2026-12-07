@@ -149,9 +149,15 @@
   .detail[open] summary::before{content:'− '}
   .btn.danger{color:#A3302A;border-color:#EBC9C4;background:#FDF5F3}
   .li.nochk{grid-template-columns:1fr auto}
-  #btnReload.spin{animation:putar 1s linear infinite}
+  #btnReload .ico{display:inline-block;line-height:1}
+  #btnReload.spin .ico{animation:putar 1s linear infinite}
   @keyframes putar{to{transform:rotate(360deg)}}
-  @media (prefers-reduced-motion:reduce){#btnReload.spin{animation:none;opacity:.5}}
+  @media (prefers-reduced-motion:reduce){#btnReload.spin .ico{animation:none;opacity:.5}}
+  .sisih{background:var(--soft);border-radius:12px;padding:10px 12px;margin:4px 0 8px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:baseline}
+  .sisih span{font-size:13px;font-weight:600;color:var(--accent)}
+  .sisih b{font-size:17px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
+  .sisih small{grid-column:1 / -1;font-size:12px;color:var(--muted)}
+  a{color:var(--accent);font-weight:600}
   .hide{display:none!important}
   .loading{text-align:center;padding:60px 0;color:var(--muted)}
 </style>
@@ -162,7 +168,7 @@
     <h1 id="ttl">Transaksi</h1>
     <button class="icon-btn round hide" id="btnHelp" title="Cara pakai budget" aria-label="Cara pakai budget"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2.3-2.5 3.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
     <button class="icon-btn hide" id="btnSet" title="Pengaturan koneksi">⚙</button>
-    <button class="icon-btn" id="btnReload" title="Muat ulang">↻</button>
+    <button class="icon-btn" id="btnReload" title="Muat ulang" aria-label="Muat ulang"><span class="ico">↻</span></button>
     <button class="icon-btn primary" id="btnAdd">+ Tambah</button>
   </header>
   <div id="demoNote" class="demo hide">Pratinjau dengan contoh data. Di Google Sheet, aplikasi ini membaca dan menyimpan langsung ke tab Jurnal v2.</div>
@@ -673,9 +679,10 @@
     if (!S.budMode) { try { S.budMode = localStorage.getItem('kk_budmode') || 'kat'; } catch (e) { S.budMode = 'kat'; } }
     var p = S.ym.split('-'), hari = new Date(+p[0], +p[1], 0).getDate();
     var hIni = S.hariIni || '', pace = ymOf(hIni) === S.ym ? +hIni.slice(8,10) / hari : (S.ym < ymOf(hIni) ? 1 : 0);
-    var keluar = R.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K); });
+    var keluarAll = R.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K); });
+    var keluar = keluarAll.filter(function(r){ return !tahunan(r.k); });
     var prev = [prevYm(S.ym,1), prevYm(S.ym,2), prevYm(S.ym,3)];
-    var lalu = all.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K) && prev.indexOf(ymOf(r.d)) > -1; });
+    var lalu = all.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K) && !tahunan(r.k) && prev.indexOf(ymOf(r.d)) > -1; });
     var posKey = function(r){ return (r.k || '') + '|' + (r.c || '') + '|' + (r.p || ''); };
     var spent = sumBy(keluar, posKey), avg = sumBy(lalu, posKey);
     Object.keys(avg).forEach(function(k){ avg[k] = avg[k] / 3; });
@@ -683,7 +690,13 @@
     var avgK = sumBy(lalu.filter(function(r){ return r.c; }), function(r){ return r.c; });
     Object.keys(avgK).forEach(function(k){ avgK[k] = avgK[k] / 3; });
     S.avg = avg; S.avgK = avgK;
-    var posAll = S.data.pos.filter(function(x){ return x.arus === 'Pengeluaran' && (!K[x.klas] || K[x.klas].dihitung === 'Ya'); });
+    var posSemua = S.data.pos.filter(function(x){ return x.arus === 'Pengeluaran' && (!K[x.klas] || K[x.klas].dihitung === 'Ya'); });
+    var posAll = posSemua.filter(function(x){ return !tahunan(x.klas); });
+    var tahun = S.ym.slice(0,4), blnKe = +S.ym.slice(5,7);
+    var ytdRows = all.filter(function(r){ return r.a === 'Pengeluaran' && dihitung(r, K) && tahunan(r.k) && r.d.slice(0,4) === tahun && ymOf(r.d) <= S.ym; });
+    var spentY = sumBy(ytdRows, posKey);
+    var itemsT = posSemua.filter(function(x){ return tahunan(x.klas); }).map(function(x){ var key = x.klas + '|' + x.kat + '|' + x.pos; return { x: x, key: key, b: x.budget, s: spentY[key] || 0, tahunan: true }; });
+    var paceY = S.ym < ymOf(hIni) ? blnKe / 12 : (S.ym === ymOf(hIni) ? (blnKe - 1 + +hIni.slice(8,10) / hari) / 12 : 0);
     var items = posAll.map(function(x){ var key = x.klas + '|' + x.kat + '|' + x.pos; return { x: x, key: key, b: x.budget, s: spent[key] || 0 }; });
     var BK = S.data.budgetKat || (S.data.budgetKat = {});
     var kats = uniq(posAll.map(function(x){ return x.kat; }));
@@ -735,12 +748,31 @@
       var sisaP = units.filter(function(u){ return !u.b && !u.s; });
       h += '<div class="card"><div class="sec">Atur budget pos lain</div><select id="addB">' + opts(sisaP.map(function(u){ return u.sub + ' › ' + u.name; }), '', '— pilih pos —') + '</select></div>';
     }
+    // ---- biaya tahunan & berkala
+    var tv = itemsT.filter(function(i){ return i.b || i.s > 0; }).sort(function(a,b){ return (b.b ? 1 : 0) - (a.b ? 1 : 0) || b.s - a.s; });
+    var tbY = itemsT.reduce(function(s,i){ return s + (i.b || 0); }, 0), tsY = itemsT.reduce(function(s,i){ return s + (i.b ? i.s : 0); }, 0);
+    h += '<div class="card annual"><div class="sec">Biaya tahunan & berkala <small>' + tahun + '</small></div>' +
+      '<div class="sub" style="margin-bottom:6px">Tidak dibayar tiap bulan, jadi dihitung per tahun (Januari sampai ' + esc(BULAN[blnKe-1]) + ') dan tidak memotong budget bulanan.</div>';
+    if (tbY) h += '<div class="sisih"><span>Sisihkan tiap bulan</span><b>' + rp(Math.ceil(tbY / 12)) + '</b><small>Total ' + rpS(tbY) + ' per tahun ÷ 12. Paling rapi ditabung ke Blu.</small></div>';
+    tv.forEach(function(i){
+      var s = i.b ? status(i.s, i.b, paceY) : null;
+      h += '<div class="brow" data-y="' + esc(i.key) + '"><div class="bl"><span>' + esc(i.x.pos) + ' <small>' + esc(i.x.kat) + '</small></span>' +
+        '<b>' + rpS(i.s) + (i.b ? ' <small>/ ' + rpS(i.b) + ' per tahun</small>' : '') + '</b></div>' +
+        (i.b ? meter(i.s, i.b, paceY, s) + '<div class="mfoot"><span>' + (i.b - i.s >= 0 ? 'Sisa ' + rpS(i.b - i.s) + ' · sisihkan ' + rpS(i.b / 12) + '/bln' : 'Lewat ' + rpS(i.s - i.b)) + '</span>' + statTag(s) + '</div>'
+             : '<div class="mfoot"><span class="muted-t">Belum ada budget tahunan · ketuk untuk mengisi</span></div>') + '</div>';
+    });
+    var sisaT = itemsT.filter(function(i){ return !i.b && !i.s; });
+    if (sisaT.length) h += '<select id="addY" style="margin-top:10px">' + opts(sisaT.map(function(i){ return i.x.kat + ' › ' + i.x.pos; }), '', '+ atur budget tahunan lain') + '</select>';
+    h += '</div>';
+
     $('main').innerHTML = h; wireMonth();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-y]'), function(el){ el.onclick = function(){ editBudget(el.getAttribute('data-y'), itemsT, ytdRows); }; });
+    if ($('addY')) $('addY').onchange = function(){ var v = this.value, it = itemsT.filter(function(i){ return i.x.kat + ' › ' + i.x.pos === v; })[0]; if (it) editBudget(it.key, itemsT, ytdRows); };
     Array.prototype.forEach.call($('bmode').children, function(b){ b.onclick = function(){
       var m = b.getAttribute('data-m');
       S.budMode = m; try { localStorage.setItem('kk_budmode', m); } catch (e) {} renderBud(); }; });
     if ($('goTrx2')) $('goTrx2').onclick = function(){ S.tab = 'Belum diklasifikasi'; show('trx'); };
-    Array.prototype.forEach.call(document.querySelectorAll('.brow'), function(el){ el.onclick = function(){
+    Array.prototype.forEach.call(document.querySelectorAll('.brow[data-b]'), function(el){ el.onclick = function(){
       var id = el.getAttribute('data-b');
       if (S.budMode === 'kat') editBudgetKat(id, items, keluar, BK); else editBudget(id, items, R); }; });
     if ($('addB')) $('addB').onchange = function(){
@@ -758,12 +790,14 @@
         .catch(function(e){ toast('Gagal: ' + e); renderBud(); });
     };
   }
+  function tahunan(k){ return /Tahunan/.test(k || ''); }
   function statTag(s){ return '<span class="stat ' + s.c + '"><i>' + s.i + '</i>' + s.t + '</span>'; }
   function infoBudget(){
     $('sheetBody').innerHTML = '<h2>Per kategori atau per pos?</h2>' +
       '<div class="sub" style="margin-top:8px;line-height:1.55"><b>Per kategori</b> = gambaran besar. Satu batas untuk seluruh Food, seluruh Transportation, dan seterusnya. Isi ini dulu.<br><br>' +
       '<b>Per pos</b> = rincian. Pakai hanya untuk pos yang ingin diawasi ketat, misalnya Makan Harian atau Shopping. Tidak harus semua pos diisi.<br><br>' +
-      'Keduanya disimpan terpisah dan tidak saling menimpa. Di layar budget kategori terlihat berapa dari budget kategori yang sudah dibagi ke pos-posnya.</div>' +
+      'Keduanya disimpan terpisah dan tidak saling menimpa. Di layar budget kategori terlihat berapa dari budget kategori yang sudah dibagi ke pos-posnya.<br><br>' +
+      '<b>Biaya tahunan & berkala</b> (asuransi, pajak, STNK, servis, liburan) punya budget per tahun dan tidak memotong budget bulanan. Aplikasi menghitung berapa yang perlu disisihkan tiap bulan supaya saat jatuh tempo uangnya sudah siap.</div>' +
       '<button class="btn" style="width:100%;margin-top:16px" id="iClose">Mengerti</button>';
     $('modal').classList.add('show'); $('iClose').onclick = function(){ $('modal').classList.remove('show'); };
   }
@@ -806,15 +840,18 @@
   }
   function editBudget(key, items, R){
     var it = items.filter(function(i){ return i.key === key; })[0]; if (!it) return;
-    var a = S.avg[key] || 0;
+    var thn = !!it.tahunan;
+    var a = thn ? 0 : (S.avg[key] || 0);
     var trx = R.filter(function(r){ return r.a === 'Pengeluaran' && (r.k || '') + '|' + (r.c || '') + '|' + (r.p || '') === key; });
     var h = '<h2>' + esc(it.x.pos) + '</h2><div class="sub">' + esc(it.x.klas) + ' › ' + esc(it.x.kat) + '</div>' +
-      '<label class="f">Budget per bulan (Rp)</label><input type="number" inputmode="numeric" id="bVal" value="' + esc(it.b || '') + '" placeholder="kosongkan untuk menghapus">' +
+      '<label class="f">Budget per ' + (thn ? 'tahun' : 'bulan') + ' (Rp)</label><input type="number" inputmode="numeric" id="bVal" value="' + esc(it.b || '') + '" placeholder="kosongkan untuk menghapus">' +
+      (thn ? '<div class="hint" id="bPerBln">' + (it.b ? 'Setara ' + rp(Math.ceil(it.b / 12)) + ' per bulan untuk disisihkan' : 'Contoh: premi asuransi setahun, pajak + STNK, rencana liburan') + '</div>' : '') +
       (a ? '<div class="chips" style="margin-top:8px"><button class="chip" id="bAvg">Rata-rata 3 bulan: ' + rp(a) + '</button></div>' : '') +
-      '<div class="sub" style="margin-top:10px">Terpakai ' + esc(labelBulan(S.ym)) + ': <b>' + rp(it.s) + '</b> (' + trx.length + ' transaksi)' + (trx.length ? ' · <a href="#" id="bList">lihat</a>' : '') + '</div>' +
+      '<div class="sub" style="margin-top:10px">Terpakai ' + (thn ? 'Januari–' + esc(labelBulan(S.ym)) : esc(labelBulan(S.ym))) + ': <b>' + rp(it.s) + '</b> (' + trx.length + ' transaksi)' + (trx.length ? ' · <a href="#" id="bList">lihat</a>' : '') + '</div>' +
       '<div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:18px"><button class="btn" id="bCancel">Batal</button><button class="btn go" id="bOk">Simpan</button></div>';
     $('sheetBody').innerHTML = h; $('modal').classList.add('show');
     if ($('bAvg')) $('bAvg').onclick = function(){ $('bVal').value = bulatkan(a); };
+    if (thn) $('bVal').oninput = function(){ var v = Number(this.value); $('bPerBln').textContent = v ? 'Setara ' + rp(Math.ceil(v / 12)) + ' per bulan untuk disisihkan' : ''; };
     if ($('bList')) $('bList').onclick = function(e){ e.preventDefault(); daftarTrx(it.x.pos, trx); };
     $('bCancel').onclick = function(){ $('modal').classList.remove('show'); };
     $('bOk').onclick = function(){
